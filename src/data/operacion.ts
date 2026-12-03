@@ -7,7 +7,7 @@
 // Realtime + BroadcastChannel (realtime.ts) mantienen la copia viva entre
 // pestañas con debounce de 300 ms.
 
-import { useCallback } from "react";
+import { useMemo, useCallback } from "react";
 import {
   QueryClient,
   useQuery,
@@ -57,6 +57,8 @@ import {
   type DemoIdSet,
 } from "@/lib/mgmtHelpers";
 
+import { avisarCambio, EVENTO_CAMBIO } from "@/lib/pulso";
+
 // ─── QueryClient único ───────────────────────────────────────────────────
 export const operacionQueryKey: QueryKey = ["operacion"];
 
@@ -67,8 +69,24 @@ export const queryClient = new QueryClient({
 });
 
 /** Invalida la única copia de datos: refresca todas las pantallas a la vez. */
+// Varias invalidaciones seguidas (mutación + recarga manual + aviso en vivo)
+// se juntan en una sola recarga.
+let recargaPendiente: Promise<void> | null = null;
+// Otra pestaña (demo) o la base en vivo cambió algo: se recarga la copia general.
+if (typeof window !== "undefined") window.addEventListener(EVENTO_CAMBIO, () => void invalidateOperacion());
 export function invalidateOperacion() {
-  return queryClient.invalidateQueries({ queryKey: operacionQueryKey });
+  // Lo que no vive en la copia general (archivos, decisiones) también se relee.
+  avisarCambio();
+  if (!recargaPendiente) {
+    recargaPendiente = new Promise<void>((listo) =>
+      setTimeout(async () => {
+        recargaPendiente = null;
+        await queryClient.invalidateQueries({ queryKey: operacionQueryKey });
+        listo();
+      }, 200),
+    );
+  }
+  return recargaPendiente;
 }
 
 export interface CalidadItem {
@@ -264,15 +282,15 @@ async function loadOperacion(): Promise<OperacionData> {
     const h = hierMap?.[m.id];
     return {
       ...m,
-      client_id: met?.client_id ?? m.client_id ?? null,
+      client_id: met?.client_id ?? (m as any).cliente_id ?? m.client_id ?? null,
       client_name:
         (met?.client_id ? clientMap[met.client_id] : null) ??
         h?.cliente ??
         m.client_name ??
         null,
-      product_id: met?.product_id ?? m.product_id ?? null,
+      product_id: met?.product_id ?? (m as any).producto_id ?? m.product_id ?? null,
       product_name: met?.product_name ?? h?.producto ?? m.product_name ?? null,
-      indication_id: met?.indication_id ?? m.indication_id ?? null,
+      indication_id: met?.indication_id ?? (m as any).indicacion_id ?? m.indication_id ?? null,
       indication_name:
         met?.indication_name ?? h?.indicacion ?? m.indication_name ?? null,
       responsible_id: met?.responsible_id ?? m.responsible_id ?? null,
@@ -365,17 +383,18 @@ export function useOperacion(): OperacionData & { reload: () => void } {
     queryKey: operacionQueryKey,
     queryFn: loadOperacion,
   });
-  const reload = useCallback(
-    () => qc.invalidateQueries({ queryKey: operacionQueryKey }),
-    [qc],
-  );
+  void qc;
+  const reload = useCallback(() => {
+    void invalidateOperacion();
+  }, []);
+  // El mismo objeto mientras no cambien los datos: las pantallas no recalculan de más.
   const base = query.data ?? EMPTY;
-  return {
-    ...base,
-    loading: !query.data && query.isLoading,
-    error: query.error?.message ?? base.error,
-    reload,
-  };
+  const loading = !query.data && query.isLoading;
+  const err = query.error?.message ?? base.error;
+  return useMemo(
+    () => ({ ...base, loading, error: err, reload }),
+    [base, loading, err, reload],
+  );
 }
 
 // ─── Selectores únicos (fuente de verdad para todas las pantallas) ──────────
@@ -512,7 +531,11 @@ export function selectTendencia(data: OperacionData, f: FilterState) {
   return computeMonthlyTrend(selectMetrics(data, f), w.hasta, 6);
 }
 
-export function selectSaludPorCliente(data: OperacionData, f: FilterState) {
+export function selectSaludPorCliente(
+  data: OperacionData,
+  f: FilterState,
+  agrupar: "cliente" | "producto" | "indicacion" = "cliente",
+) {
   const w = periodWindows(f);
   const fc = filterForecast(data.forecast, f, data.demoIds);
   return computeClientRows(
@@ -523,6 +546,7 @@ export function selectSaludPorCliente(data: OperacionData, f: FilterState) {
     w.hasta,
     f.hideDemo,
     data.demoIds,
+    agrupar,
   );
 }
 

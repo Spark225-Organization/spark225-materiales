@@ -19,6 +19,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DialogoMotivo } from "@/components/poderes/Dialogo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -156,6 +157,8 @@ const UploadDialog: React.FC<UploadDialogProps> = ({
         uploadedByName: user.name,
         notes: notes.trim() || undefined,
         newVersionOf: newVersionOf?.id,
+        // Si el cliente ya lo está revisando, la ve al momento; si no, al enviarlo.
+        visibleCliente: /^aprobacion_cliente/.test(stage),
       });
 
       clearInterval(interval);
@@ -646,10 +649,18 @@ const FileManager: React.FC<FileManagerProps> = ({
     loadFiles();
   }, [loadFiles]);
 
-  const handleDelete = async (fileId: string) => {
-    await StorageService.delete(fileId);
-    toast({ title: "Archivo eliminado" });
+  // Eliminar pide motivo y manda la versión a la papelera (se puede restaurar).
+  const [porEliminar, setPorEliminar] = useState<string | null>(null);
+  const handleDelete = (fileId: string) => setPorEliminar(fileId);
+  const confirmarEliminar = async (motivo: string) => {
+    try {
+      await StorageService.delete(porEliminar!, motivo);
+    } catch (e: any) {
+      return e?.message ?? "No se pudo eliminar.";
+    }
+    toast({ title: "Archivo enviado a la papelera" });
     loadFiles();
+    return null;
   };
 
   const handleUploaded = () => {
@@ -778,6 +789,16 @@ const FileManager: React.FC<FileManagerProps> = ({
         file={historyTarget}
         materialId={materialId}
       />
+      {porEliminar && (
+        <DialogoMotivo
+          titulo="Eliminar archivo"
+          detalle="Va a la papelera. Un administrador lo puede restaurar."
+          boton="Eliminar"
+          peligro
+          onCerrar={() => setPorEliminar(null)}
+          onConfirmar={confirmarEliminar}
+        />
+      )}
     </div>
   );
 };

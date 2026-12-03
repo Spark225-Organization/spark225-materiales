@@ -1,3 +1,4 @@
+import { reglas } from "@/lib/configBase";
 // Status model aligned with the new 14-value material_status enum in the database.
 // Order: ideacion, desarrollo_medico, revision_direccion, aprobacion_cliente_medico,
 // desarrollo_grafico, revision_direccion_grafico, validacion_medica_final,
@@ -136,6 +137,8 @@ export function dependeDe(status: string): Dependencia {
 
 // Portal del cliente: 6 pasos (Planeado, En desarrollo, En revisión cliente,
 // Aprobación regulatoria, Aprobado, Producción e implementación).
+/** Obsoleto (Bloque 4, 1 dic 2026): el cliente ve una sola línea de etapas, los 5
+ *  momentos de lib/portalModelo.ts (MOMENTOS). Se conserva por compatibilidad. */
 export const CLIENT_STEPS = [
   "Planeado",
   "En desarrollo",
@@ -238,7 +241,7 @@ export function isFechaEnRiesgo(
   const fecha = new Date(fechaComprometida);
   const hoy = new Date(new Date().toDateString());
   const diff = (fecha.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24);
-  return diff >= 0 && diff <= 3;
+  return diff >= 0 && diff <= reglas().riesgoDias;
 }
 
 // Paquete final atrasado: han pasado más de 24 h desde el registro de códigos
@@ -254,7 +257,9 @@ export function isPaqueteAtrasado(
 
 export function formatDate(dateStr: string | null): string {
   if (!dateStr) return "—";
-  const d = new Date(dateStr);
+  // Una fecha sola (AAAA-MM-DD) se lee como mediodía local: si no, en México
+  // se mostraba un día antes (se interpretaba como medianoche UTC).
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T12:00:00` : dateStr);
   return d.toLocaleDateString("es-ES", {
     day: "2-digit",
     month: "short",

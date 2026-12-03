@@ -42,6 +42,9 @@ export interface Indication {
   status: "activo" | "inactivo" | "active" | "inactive" | null;
   materials_count: number | null;
   created_at?: string;
+  /** Producto al que pertenece la indicación (indications.producto_id). */
+  producto_id?: string | null;
+  area_terapeutica?: string | null;
 }
 
 export interface Material {
@@ -155,6 +158,8 @@ export interface Approval {
   /** Resuelto desde profiles(approver_id).nombre en el frontend. */
   usuario_name?: string | null;
   comentario?: string | null;
+  /** Motivo del cambio (catálogo motivo_devolucion) cuando decision = cambios. */
+  motivo?: string | null;
   version_id?: string | null;
   created_at: string;
 }

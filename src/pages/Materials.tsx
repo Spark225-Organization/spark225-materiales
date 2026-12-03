@@ -9,7 +9,7 @@ import {
   User,
   MessageSquare,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { Archivero } from "@/components/material/Archivero";
+import { VistaMateriales } from "@/components/material/VistaMateriales";
 import { useOperacion } from "@/data/operacion";
 import { useFilters } from "@/lib/useFilters";
 import {
@@ -37,8 +39,10 @@ import {
 
 const Materials = () => {
   const data = useOperacion();
+  const navigate = useNavigate();
   const { state: filters } = useFilters();
   const [searchTerm, setSearchTerm] = useState("");
+  const [agrupar, setAgrupar] = useState<"ninguno" | "cliente" | "producto">("ninguno");
 
   const filtered = data.materials.filter(
     (m) =>
@@ -93,10 +97,7 @@ const Materials = () => {
             </span>
           </p>
         </div>
-        <Button className="gap-2 bg-[#E37439] hover:bg-[#C45B24] text-white shadow-soft">
-          <Plus className="h-4 w-4" />
-          Crear Material
-        </Button>
+        <VistaMateriales />
       </div>
 
       <Card className="border-none shadow-sm">
@@ -111,10 +112,19 @@ const Materials = () => {
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
+            <div className="inline-flex rounded-lg border bg-background p-0.5" role="tablist" aria-label="Agrupar materiales">
+              {([["ninguno", "Lista"], ["cliente", "Por cliente"], ["producto", "Por producto"]] as const).map(([v, t]) => (
+                <button key={v} type="button" role="tab" aria-selected={agrupar === v} onClick={() => setAgrupar(v)} className={cn("rounded-md px-3 py-1.5 text-xs font-semibold transition-colors", agrupar === v ? "bg-[#0E1E2A] text-white" : "text-muted-foreground hover:bg-muted")}>
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
-          {data.loading ? (
+          {!data.loading && agrupar !== "ninguno" ? (
+            <Archivero materiales={filtered} agrupar={agrupar} />
+          ) : data.loading ? (
             <div className="space-y-2">
               <Skeleton className="h-14 rounded-lg" />
               <Skeleton className="h-14 rounded-lg" />
@@ -143,7 +153,8 @@ const Materials = () => {
                     return (
                       <TableRow
                         key={material.id}
-                        className="hover:bg-muted/30 group"
+                        onClick={() => navigate(`/materials/${material.id}`)}
+                        className="group cursor-pointer hover:bg-muted/40"
                       >
                         <TableCell>
                           <div className="flex items-center gap-3">
@@ -151,7 +162,7 @@ const Materials = () => {
                               <FileText className="h-5 w-5" />
                             </div>
                             <div className="overflow-hidden">
-                              <p className="font-bold leading-none truncate">
+                              <p className="font-bold leading-none truncate underline-offset-2 group-hover:text-[#E37439] group-hover:underline">
                                 {material.name}
                               </p>
                               <div className="flex items-center gap-2 mt-1">

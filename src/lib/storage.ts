@@ -27,6 +27,8 @@ export interface StoredFile {
   externalUrl?: string;
   /** Cloud URL — used by external storage drivers */
   cloudUrl?: string;
+  /** ¿El cliente puede verla? (file_versions.visibilidad = visible_para_cliente) */
+  visibleCliente?: boolean;
 }
 
 export interface UploadOptions {
@@ -39,6 +41,8 @@ export interface UploadOptions {
   notes?: string;
   /** If provided, creates a new version linked to this file */
   newVersionOf?: string;
+  /** Que el cliente la vea desde ya. Si no, queda interna hasta «Enviar al cliente». */
+  visibleCliente?: boolean;
 }
 
 // ─── Storage Driver Interface ────────────────────────────────────────────────
@@ -46,7 +50,7 @@ export interface UploadOptions {
 interface StorageDriver {
   upload(opts: UploadOptions): Promise<StoredFile>;
   list(materialId: string): Promise<StoredFile[]>;
-  delete(fileId: string): Promise<void>;
+  delete(fileId: string, motivo?: string): Promise<void>;
   getUrl(file: StoredFile): string;
 }
 
@@ -128,6 +132,9 @@ const supabaseDriver: StorageDriver = {
         tamano_bytes: opts.file?.size ?? null,
         es_final: true,
         subido_por: opts.uploadedBy,
+        // La evidencia que sube el cliente la ven él y el equipo; las piezas del
+        // equipo quedan internas hasta que se envían al cliente (o se piden visibles).
+        visibilidad: opts.stage === "cambios_cliente" || opts.visibleCliente ? "visible_para_cliente" : "interno",
       })
       .select("id, fecha_carga")
       .single();
@@ -154,6 +161,7 @@ const supabaseDriver: StorageDriver = {
       notes: opts.notes,
       externalUrl: opts.externalUrl,
       cloudUrl,
+      visibleCliente: opts.stage === "cambios_cliente" || !!opts.visibleCliente,
     };
   },
 
@@ -165,7 +173,8 @@ const supabaseDriver: StorageDriver = {
       )
       .eq("material_id", materialId)
       .order("created_at", { ascending: false });
-    if (error || !data) return [];
+    if (error) throw new Error(error.message);
+    if (!data) return [];
 
     const filas: StoredFile[] = [];
     for (const f of data as any[]) {
@@ -187,6 +196,7 @@ const supabaseDriver: StorageDriver = {
           parentVersionId: i > 0 ? vs[i - 1].id : undefined,
           externalUrl: link ? v.storage_path : undefined,
           cloudUrl: link ? undefined : v.storage_path,
+          visibleCliente: v.visibilidad === "visible_para_cliente",
         });
       });
     }
@@ -200,29 +210,21 @@ const supabaseDriver: StorageDriver = {
     return filas.sort((a, b) => (b.uploadedAt || "").localeCompare(a.uploadedAt || ""));
   },
 
-  async delete(fileId) {
-    // fileId es el id de la versión.
-    const { data: v } = await supabase
-      .from("file_versions")
-      .select("id, file_id, storage_path")
-      .eq("id", fileId)
-      .single();
-    if (!v) return;
-    if (v.storage_path && !esLink(v.storage_path)) {
-      await supabase.storage.from(BUCKET).remove([v.storage_path]);
-    }
-    await supabase.from("file_versions").delete().eq("id", fileId);
-    const { count } = await supabase
-      .from("file_versions")
-      .select("id", { count: "exact", head: true })
-      .eq("file_id", v.file_id);
-    if (!count) await supabase.from("files").delete().eq("id", v.file_id);
+  async delete(fileId, motivo = "Eliminado desde la ficha del material") {
+    // fileId es el id de la versión. Desde el Bloque 3 va a la papelera (se puede
+    // restaurar); borrar para siempre es solo del administrador (SQL 11).
+    const { error } = await supabase.rpc("mandar_a_papelera" as any, { p_tipo: "version", p_id: fileId, p_motivo: motivo } as any);
+    if (error) throw new Error(error.message);
   },
 
   getUrl(file) {
     return file.cloudUrl || file.externalUrl || "#";
   },
 };
+
+/** Archivos que subió el cliente al revisar (no son «la pieza»). */
+export const esEvidenciaCliente = (f: StoredFile) =>
+  f.stage === "cambios_cliente" || /^Cambio_cliente_|^Marcas_|^Nota_de_voz_|^Correcciones_/.test(f.name);
 
 // ─── Active Driver ────────────────────────────────────────────────────────────
 
@@ -232,16 +234,53 @@ const ACTIVE_DRIVER: StorageDriver = supabaseDriver;
 
 export const StorageService = {
   upload: (opts: UploadOptions) => ACTIVE_DRIVER.upload(opts),
-  list: (materialId: string) => ACTIVE_DRIVER.list(materialId),
-  delete: (fileId: string) => ACTIVE_DRIVER.delete(fileId),
+  /** Lista los archivos; si falla devuelve [] (para vistas que solo muestran). */
+  list: (materialId: string) => ACTIVE_DRIVER.list(materialId).catch(() => [] as StoredFile[]),
+  /** Igual que list, pero avisa si falló: para decisiones que dependen de la versión. */
+  listStrict: (materialId: string) => ACTIVE_DRIVER.list(materialId),
+  delete: (fileId: string, motivo?: string) => ACTIVE_DRIVER.delete(fileId, motivo),
   getUrl: (file: StoredFile) => ACTIVE_DRIVER.getUrl(file),
+
+  /**
+   * Publica al cliente la versión más reciente de cada pieza del material
+   * (las evidencias del cliente no cuentan). Se llama al «Enviar al cliente»:
+   * así lo que sube Paco siempre llega a la revisión. Devuelve las versiones
+   * publicadas.
+   */
+  async publicar(materialId: string): Promise<{ publicadas: StoredFile[]; error: string | null }> {
+    let fs: StoredFile[];
+    try {
+      fs = await ACTIVE_DRIVER.list(materialId);
+    } catch (e: any) {
+      return { publicadas: [], error: e?.message ?? "No se pudieron leer los archivos." };
+    }
+    const ultimas = new Map<string, StoredFile>();
+    for (const f of fs) {
+      if (esEvidenciaCliente(f) || f.category === "link") continue;
+      const a = ultimas.get(f.name);
+      if (!a || f.version > a.version) ultimas.set(f.name, f);
+    }
+    const ocultas = [...ultimas.values()].filter((f) => !f.visibleCliente);
+    if (ocultas.length) {
+      const { data, error } = await supabase
+        .from("file_versions")
+        .update({ visibilidad: "visible_para_cliente" })
+        .in("id", ocultas.map((f) => f.id))
+        .select("id");
+      if (error) return { publicadas: [], error: `No se pudo mostrar la versión al cliente: ${error.message}` };
+      // Si las reglas de la base no dejan cambiarla, no hay error pero tampoco filas.
+      if ((data ?? []).length < ocultas.length)
+        return { publicadas: [], error: "La base no permitió mostrar la versión al cliente (falta el permiso del SQL 07)." };
+    }
+    return { publicadas: [...ultimas.values()], error: null };
+  },
 
   /** Returns all versions of a file (sorted oldest→newest) */
   async getVersionHistory(
     fileId: string,
     materialId: string,
   ): Promise<StoredFile[]> {
-    const all = await ACTIVE_DRIVER.list(materialId);
+    const all = await ACTIVE_DRIVER.list(materialId).catch(() => [] as StoredFile[]);
     const target = all.find((f) => f.id === fileId);
     if (!target) return [];
 
@@ -258,7 +297,7 @@ export const StorageService = {
 
   /** Returns storage usage summary for a material */
   async getStorageSummary(materialId: string) {
-    const files = await ACTIVE_DRIVER.list(materialId);
+    const files = await ACTIVE_DRIVER.list(materialId).catch(() => [] as StoredFile[]);
     const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
     return {
       fileCount: files.length,
