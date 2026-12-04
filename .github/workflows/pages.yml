@@ -24,6 +24,10 @@ jobs:
       - name: Compilar
         env:
           SSAM_BASE: /
+          # Por ahora sin login (4 dic 2026, pedido de Adán): igual que pruebas, modo demo con
+          # datos ficticios y entrada eligiendo rol. Para volver al login y la base reales,
+          # quitar esta variable.
+          VITE_SSAM_DEMO: "1"
         run: |
           bun install --frozen-lockfile
           bun run build
