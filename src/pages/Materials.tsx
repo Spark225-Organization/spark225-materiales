@@ -47,6 +47,9 @@ const Materials = () => {
   const filtered = data.materials.filter(
     (m) =>
       (!filters.hideDemo || !data.demoIds.has(m.id)) &&
+      // «Ver materiales» desde Clientes o Productos llega con ?cliente= o ?producto=.
+      (!filters.clientId || m.client_id === filters.clientId) &&
+      (!filters.productId || m.product_id === filters.productId) &&
       (m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (m.client_name ?? "")
           .toLowerCase()
@@ -61,6 +64,12 @@ const Materials = () => {
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Materiales</h1>
+          {(filters.clientId || filters.productId) && (
+            <p className="mt-1 inline-flex items-center gap-2 rounded-full bg-[#E37439]/10 px-3 py-1 text-xs font-semibold text-[#C45B24]">
+              Filtrado por {filters.clientId ? `cliente: ${data.clients.find((c) => c.id === filters.clientId)?.name ?? "—"}` : `producto: ${data.products.find((x) => x.id === filters.productId)?.name ?? "—"}`}
+              <Link to="/materials" className="rounded-full bg-white px-2 py-0.5 text-[#4E5964] hover:text-[#0E1E2A]">Quitar</Link>
+            </p>
+          )}
           <p className="text-muted-foreground">
             Catálogo completo y trazabilidad de todos los materiales.{" "}
             <span className="font-medium text-foreground">
