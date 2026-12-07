@@ -23,6 +23,7 @@ import {
   type AgruparPor,
 } from "@/components/report/MgmtCharts";
 import { SectionTitle, CompactChip } from "@/components/MgmtSubcomponents";
+import { usePuedeIr } from "@/lib/rutaPermitida";
 import { MgmtPlanning } from "@/components/MgmtPlanning";
 import { searchFolioEverywhere, isDelivered } from "@/lib/mgmtSearch";
 import {
@@ -79,6 +80,7 @@ export const ManagementDashboard = () => {
     [data, filters],
   );
 
+  const puede = usePuedeIr();
   const kpis = useMemo(
     () => computeKpis(aprobadosPeriodo, aprobadosPrevio),
     [aprobadosPeriodo, aprobadosPrevio],
@@ -234,7 +236,7 @@ export const ManagementDashboard = () => {
         <MgmtHeader search={search} onSearch={setSearch} />
 
         {/* Banda resumen */}
-        <div className="mb-4 rounded-[14px] bg-[#0F1B2D] px-5 py-4 text-[13px] text-white/90">
+        <div data-tour="panorama-interno" className="mb-4 rounded-[14px] bg-[#0F1B2D] px-5 py-4 text-[13px] text-white/90">
           <span className="font-semibold text-white">{salud.activos}</span>{" "}
           materiales activos (no terminales). Próximas 8 semanas:{" "}
           <span className="font-semibold text-white">{banda.planeadas}</span> de
@@ -260,7 +262,7 @@ export const ManagementDashboard = () => {
         </div>
 
         <SectionTitle title="¿Cumplimos al cliente?" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div data-tour="kpis" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           <MgmtKpiCard
             label="A tiempo vs fecha que necesita el cliente"
             value={kpis.reqTotal === 0 ? "—" : kpis.reqPct}
@@ -366,7 +368,7 @@ export const ManagementDashboard = () => {
         </div>
 
         <div className="mt-4">
-          {salud.enRiesgo > 0 ? (
+          {salud.enRiesgo > 0 && puede("/riesgo") ? (
             <Link
               to="/riesgo"
               className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#E37439] hover:underline"
