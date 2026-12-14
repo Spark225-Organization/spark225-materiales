@@ -7,7 +7,7 @@
 import { crearBase, calcularVista, nuevoId, iso, fecha, hoy0, estadosOrden, IDX, type Base, type Fila } from "./demoData";
 import { rolDemo, guardarRolDemo, laboratorioDemo, perfilInternoDemo, verComoActivo, esVistaPrevia, DEMO_ADMIN_ID, DEMO_DISENADOR_ID } from "./demoState";
 
-const CLAVE_BASE = "ssam-demo-base-v14"; // v14: logotipos, entregados y planeación (4 dic 2026); // v9: Bloque 4 (calificaciones, aperturas); v8: Bloque 3; v7: Bloque 1
+const CLAVE_BASE = "ssam-demo-base-v17"; // v17: sin mensajes repetidos por laboratorio; v16: conversaciones distintas por material (10 dic 2026); v15: «Ayuda visual» (8 dic 2026); v14: logotipos, entregados y planeación (4 dic 2026); // v9: Bloque 4 (calificaciones, aperturas); v8: Bloque 3; v7: Bloque 1
 
 function cargar(): Base {
   try {
@@ -526,6 +526,14 @@ function rpc(nombre: string, p: Fila): Res {
   switch (nombre) {
     case "change_material_status":
       if (soyCliente()) return { data: null, error: { message: "Sin permiso en modo cliente." } };
+      // Filtro obligatorio (retro de Dirección, 7 dic 2026): nada entra a revisión del
+      // cliente sin el checklist final de envío completo y reciente. En la base
+      // real, esta misma regla debe ir en change_material_status (SQL pendiente).
+      if (/^aprobacion_cliente_/.test(p.p_new_status)) {
+        const tipo = p.p_new_status === "aprobacion_cliente_medico" ? "pre_envio_medico" : "pre_envio_grafico";
+        const hecho = (db.pre_send_items ?? []).some((x: Fila) => x.material_id === m!.id && x.tipo === tipo && Date.now() - new Date(x.completado_at ?? 0).getTime() < 30 * 60000);
+        if (!hecho) return { data: null, error: { message: "Falta el checklist final de envío. Use «Enviar al cliente» y complételo." } };
+      }
       moverA(m!, p.p_new_status);
       break;
     case "set_fecha_comprometida":

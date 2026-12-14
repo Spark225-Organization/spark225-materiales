@@ -133,7 +133,7 @@ export function crearBase(): Base {
   const contacto = (clienteId: string) => perfiles.find((p) => p.rol === "cliente" && p.cliente_id === clienteId)!;
 
   // ── Materiales ──
-  const formatos = ["Visual de ayuda", "Folleto para paciente", "Banner digital", "Email médico", "Video corto", "Infografía", "Presentación para congreso", "Post para redes"];
+  const formatos = ["Ayuda visual", "Folleto para paciente", "Banner digital", "Email médico", "Video corto", "Infografía", "Presentación para congreso", "Post para redes"];
   const temas = ["lanzamiento", "beneficios clave", "posología", "estudio clínico", "adherencia", "mecanismo de acción", "preguntas frecuentes", "recordatorio de marca"];
   // Ejercicio con Paco (26 nov 2026): solo 3 materiales, uno por laboratorio
   // ficticio, todos de Paco y esperando la revisión del cliente. Sin historial
@@ -143,7 +143,7 @@ export function crearBase(): Base {
   // responsables, para probar el panel de administrador.
   type Plan = { prod: number; etapa: number; formato: string; tema: string; resp?: string; hist?: boolean; tarde?: boolean; visible?: boolean };
   const EJERCICIO: Plan[] = [
-    { prod: 0, etapa: 7, formato: "Visual de ayuda", tema: "lanzamiento" },        // Aurora · diseño
+    { prod: 0, etapa: 7, formato: "Ayuda visual", tema: "lanzamiento" },        // Aurora · diseño
     { prod: 3, etapa: 3, formato: "Folleto para paciente", tema: "técnica de inhalación" }, // BioNova · contenido médico
     { prod: 5, etapa: 7, formato: "Post para redes", tema: "recordatorio de marca" }, // Delta · diseño
     { prod: 1, etapa: 1, formato: "Folleto para paciente", tema: "adherencia", resp: VALERIA, hist: true },
@@ -154,13 +154,13 @@ export function crearBase(): Base {
     { prod: 3, etapa: 8, formato: "Video corto", tema: "preguntas frecuentes", resp: DEMO_DISENADOR_ID, hist: true },
     { prod: 1, etapa: 9, formato: "Post para redes", tema: "lanzamiento", resp: DIEGO, hist: true },
     { prod: 5, etapa: 10, formato: "Folleto para paciente", tema: "beneficios clave", resp: SOFIA, hist: true },
-    { prod: 2, etapa: 11, formato: "Visual de ayuda", tema: "posología", resp: DEMO_DISENADOR_ID, hist: true },
+    { prod: 2, etapa: 11, formato: "Ayuda visual", tema: "posología", resp: DEMO_DISENADOR_ID, hist: true },
     { prod: 0, etapa: 12, formato: "Email médico", tema: "recordatorio de marca", resp: DIEGO, hist: true },
     { prod: 6, etapa: 0, formato: "Infografía", tema: "adherencia", resp: DEMO_DISENADOR_ID },
     { prod: 4, etapa: 4, formato: "Banner digital", tema: "lanzamiento", resp: SOFIA, hist: true },
     // Revisión de Dirección (4 dic 2026): histórico de entregados y materiales en
     // planeación, para las secciones Entregados, En planeación y Reportes del cliente.
-    { prod: 1, etapa: 12, formato: "Visual de ayuda", tema: "estudio clínico", resp: DIEGO, hist: true },
+    { prod: 1, etapa: 12, formato: "Ayuda visual", tema: "estudio clínico", resp: DIEGO, hist: true },
     { prod: 2, etapa: 12, formato: "Video corto", tema: "lanzamiento", resp: DEMO_DISENADOR_ID, hist: true },
     { prod: 3, etapa: 12, formato: "Email médico", tema: "adherencia", resp: VALERIA, hist: true },
     { prod: 5, etapa: 12, formato: "Infografía", tema: "posología", resp: SOFIA, hist: true },
@@ -178,6 +178,22 @@ export function crearBase(): Base {
   const cambiosFecha: Fila[] = [];
   const paquete: Fila[] = [];
   const candados: Fila[] = [];
+
+  // Conversaciones de ejemplo distintas por material (retro de Dirección, 8 dic 2026:
+  // antes los cuatro mensajes del cliente decían lo mismo). Pregunta del cliente
+  // y respuesta de Spark225, en pares.
+  const CONVERSACIONES: [string, string][] = [
+    ["¿Podemos destacar más el beneficio principal en la portada?", "Claro. Lo destacamos en la portada y le enviamos la nueva versión para su revisión."],
+    ["La referencia 2 debe citar la IPP vigente, no la anterior.", "Gracias. Actualizamos la referencia 2 a la IPP vigente; ya está en la versión que le compartimos."],
+    ["¿Es posible tener también una versión en formato horizontal?", "Sí. Preparamos la versión horizontal y la sumamos al paquete final; le confirmamos la fecha esta semana."],
+    ["El color del logo se ve distinto al de la guía de marca.", "Tiene razón: corregimos el color con el código de la guía. Puede compararlo con la versión anterior en la ficha."],
+    ["¿Podemos sumar la leyenda de farmacovigilancia al pie?", "Agregada al pie de cada lámina. El área médica de Spark225 ya la validó."],
+    ["El tamaño de letra de las referencias es muy pequeño.", "Lo aumentamos a 7 puntos, el mínimo legible para impresión; ya puede verlo en la versión vigente."],
+    ["¿Pueden enviarnos también el archivo para la app del congreso?", "Con gusto. Lo incluimos en el paquete final con las medidas que pide la app."],
+    ["Favor de cambiar la fotografía de la portada por una con paciente adulto mayor.", "Cambiamos la fotografía por una de paciente adulto mayor con licencia vigente; quedamos atentos a su revisión."],
+  ];
+  // Contador por laboratorio: así ningún cliente ve dos veces el mismo mensaje.
+  const convDe: Record<string, number> = {};
 
   plan.forEach((etapa, i) => {
     const prod = productos[EJERCICIO[i].prod];
@@ -266,9 +282,10 @@ export function crearBase(): Base {
       comentarios.push({ id: nuevoId("c"), material_id: id, texto: "Referencias revisadas; falta validar la cita del estudio en la lámina 3.", autor_id: internos[0].id, visibilidad: "interno", parent_id: null, version_id: null, requiere_cambio: false, estado: "resuelto", created_at: iso(masDias(solicitado, 5)) });
     }
     if (CON_HISTORIAL && etapa >= 3) {
-      const cc = { id: nuevoId("c"), material_id: id, texto: "¿Podemos destacar más el beneficio principal en la portada?", autor_id: contacto(cli.id).id, visibilidad: "visible_para_cliente", parent_id: null, version_id: null, requiere_cambio: false, estado: "resuelto", created_at: iso(masDias(solicitado, 9)) };
+      const par = CONVERSACIONES[(convDe[cli.id] = (convDe[cli.id] ?? -1) + 1) % CONVERSACIONES.length];
+      const cc = { id: nuevoId("c"), material_id: id, texto: par[0], autor_id: contacto(cli.id).id, visibilidad: "visible_para_cliente", parent_id: null, version_id: null, requiere_cambio: false, estado: "resuelto", created_at: iso(masDias(solicitado, 9)) };
       comentarios.push(cc);
-      comentarios.push({ id: nuevoId("c"), material_id: id, texto: "Claro, lo ajustamos en la siguiente versión.", autor_id: resp.id, visibilidad: "visible_para_cliente", parent_id: cc.id, version_id: null, requiere_cambio: false, estado: "resuelto", created_at: iso(masDias(solicitado, 10)) });
+      comentarios.push({ id: nuevoId("c"), material_id: id, texto: par[1], autor_id: resp.id, visibilidad: "visible_para_cliente", parent_id: cc.id, version_id: null, requiere_cambio: false, estado: "resuelto", created_at: iso(masDias(solicitado, 10)) });
     }
     if (CON_HISTORIAL && etapa >= 4) {
       aprobaciones.push({ id: nuevoId("p"), material_id: id, stage: "aprobacion_cliente_medico", decision: i % 4 === 0 ? "cambios" : "aprobado", motivo: i % 4 === 0 ? ["referencias_incorrectas", "ortografia_redaccion", "solicitud_fuera_plan", "otro"][(i / 4) % 4] : null, approver_id: contacto(cli.id).id, comentario: i % 4 === 0 ? "Ajustar el claim de eficacia." : "Contenido médico aprobado.", version_id: null, created_at: iso(masDias(solicitado, 12)) });
